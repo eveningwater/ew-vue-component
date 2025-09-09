@@ -36,6 +36,12 @@ export const isDevelopment = (): boolean => {
 export const isString = (val: unknown): val is string =>
   typeof val === "string";
 
+export const isObject = (val: unknown): val is object =>
+  val !== null && typeof val === "object";
+
+export const isFunction = (val: unknown): val is Function =>
+  typeof val === "function";
+
 export const warn = <T>(...msg: T[]) => {
   if (!isDevelopment()) return;
   console.warn(

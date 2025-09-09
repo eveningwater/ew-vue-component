@@ -8,7 +8,7 @@ import {
   onMounted,
   onUnmounted
 } from "vue";
-import { isString, warn, log, error, createCache, createPluginManager, createPerformanceMonitor, handleComponentError, logPlugin, performancePlugin, errorPlugin, isAsyncComponent } from "./utils";
+import { isObject,isString, warn, log, error, createCache, createPluginManager, createPerformanceMonitor, handleComponentError, logPlugin, performancePlugin, errorPlugin, isAsyncComponent, isFunction } from "./utils";
 import type { PropType, VNode } from 'vue'
 import type { 
   EwVueComponentProps, 
@@ -258,15 +258,15 @@ export default defineComponent({
         let resolvedComponent: Component
         if (isString(component)) {
           resolvedComponent = component as any
-        } else if (component && typeof component === 'object') {
-          if (typeof (component as any).render === 'function' || 
+        } else if (isObject(component)) {
+          if (isFunction((component as any).render) || 
               (component as any).template || 
-              typeof (component as any).setup === 'function') {
+              isFunction((component as any).setup)) {
             resolvedComponent = component as Component
           } else {
             throw new Error('无效的组件类型')
           }
-        } else if (typeof component === 'function' && !isAsyncComponent(component)) {
+        } else if (isFunction(component) && !isAsyncComponent(component)) {
           resolvedComponent = component as Component
         } else {
           throw new Error('无效的组件类型')
