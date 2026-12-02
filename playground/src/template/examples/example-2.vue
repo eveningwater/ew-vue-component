@@ -6,7 +6,7 @@
 </template>
 
 <script setup>
-import { shallowRef, h } from 'vue'
+import { ref, shallowRef, h } from 'vue'
 import { EwVueComponent } from 'ew-vue-component'
 
 const isFirstComponent = ref(true)
