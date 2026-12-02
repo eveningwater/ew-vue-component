@@ -10,7 +10,7 @@
     "deploy": "npm run build && gh-pages -d dist"
   },
   "dependencies": {
-    "@vue/repl": "^4.6.1",
+    "@vue/repl": "4.7.2",
     "path-browserify": "^1.0.1",
     "vue": "^3.5.17"
   },
