@@ -1,12 +1,12 @@
 <template>
     <div class="demo">
         <button @click="toggleComponent">切换组件</button>
-        <EwVueComponent :is="markRaw(currentComponent)" />
+        <EwVueComponent :is="currentComponent" />
     </div>
 </template>
 
 <script setup>
-import { ref, h, markRaw } from 'vue'
+import { shallowRef, h } from 'vue'
 import { EwVueComponent } from 'ew-vue-component'
 
 const isFirstComponent = ref(true)
@@ -34,7 +34,8 @@ const secondComponent = {
     }
 }
 
-const currentComponent = ref(firstComponent)
+// 组件对象不要放进 ref（会被深度代理，Vue 会告警），用 shallowRef 只保留引用
+const currentComponent = shallowRef(firstComponent)
 
 const toggleComponent = () => {
     isFirstComponent.value = !isFirstComponent.value
