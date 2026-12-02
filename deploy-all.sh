@@ -49,6 +49,8 @@ fi
 echo "🚀 推送到 $BRANCH 分支..."
 cd "$SITE_DIR"
 git init -q
+git config user.name "github-actions[bot]"
+git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 git add -A
 git commit -q -m "Deploy site $(date -u +'%Y-%m-%d %H:%M:%S UTC')"
 git branch -M "$BRANCH"
