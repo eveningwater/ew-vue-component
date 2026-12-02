@@ -16,6 +16,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 📚 **Performance Benchmarking**: Establish performance monitoring and regression testing
 - 🌐 **Internationalization Support**: Multi-language error messages and documentation
 
+## [0.0.3] - 2026-12-02
+
+### ✨ New Features
+
+- **Devtools panel**: `enableDevtools()` / `disableDevtools()` render a DOM-only panel listing mounted instances with status, load time, retries, cache hits and a reload button.
+- **Error message i18n**: `setLocale`, `getLocale` and `setMessages` manage built-in loading / error / retry copy. `zh-CN` stays the default, `en-US` is bundled.
+- **Slim `ew-vue-component/core` entry**: ships the renderer, utilities and types without the global cache, default plugins, performance monitor or devtools. Roughly 26% smaller than the main ESM bundle.
+- **Automation**: GitHub Actions for CI, npm releases and automatic deployment of the docs site and playground to GitHub Pages.
+
+### 🐞 Fixes
+
+- Removed the obsolete `createErrorBoundary` section from the API docs (zh-CN / en), the function never existed.
+- Global state (cache / plugin manager / performance monitor) now lives in `src/global.ts` and is injected into the component through a zero-import runtime, so the core entry stays tree-shakeable.
+
 ## [0.0.2-beta.6] - 2025-01-02
 
 ### 🌍 Smart Environment Detection Release

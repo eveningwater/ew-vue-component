@@ -15,6 +15,7 @@ import {
   createPluginManager,
   createPerformanceMonitor,
   handleComponentError,
+  getComponentKey,
   logPlugin,
   performancePlugin,
   errorPlugin
@@ -294,6 +295,38 @@ describe('Utils', () => {
     it('errorPlugin 应该存在', () => {
       expect(errorPlugin.name).toBe('error-handler')
       expect(typeof errorPlugin.onError).toBe('function')
+    })
+  })
+
+  describe('缓存 key 与性能记录（修复回归）', () => {
+    it('对象组件应获得稳定且互不相同的 key', () => {
+      const a = { render: () => null }
+      const b = { render: () => null }
+
+      expect(getComponentKey(a)).toBe(getComponentKey(a))
+      expect(getComponentKey(a)).not.toBe(getComponentKey(b))
+      expect(getComponentKey('div')).toBe('str:div')
+    })
+
+    it('getComponentKey 不应因循环引用报错', () => {
+      const circular: any = { render: () => null }
+      circular.self = circular
+      expect(() => getComponentKey(circular)).not.toThrow()
+    })
+
+    it('性能监控应记录采样数据', () => {
+      const monitor = createPerformanceMonitor()
+      monitor.start('job')
+      monitor.end('job')
+
+      const measures = monitor.getMeasures()
+      expect(measures.length).toBe(1)
+      expect(measures[0].name).toBe('job')
+    })
+
+    it('isAsyncComponent 不应被字符串字面量误导', () => {
+      const withStringLiteral = () => 'Promise import() async'
+      expect(isAsyncComponent(withStringLiteral)).toBe(false)
     })
   })
 }) 

@@ -2,14 +2,19 @@ import {
   defineComponent,
   h,
   ref,
-  onErrorCaptured,
-  type Component,
+  shallowRef,
+  computed,
   watch,
+  onErrorCaptured,
   onMounted,
-  onUnmounted
+  onUnmounted,
+  resolveDynamicComponent,
+  type Component,
+  type PropType,
+  type VNode
 } from "vue";
-import { isObject,isString, warn, log, error, createCache, createPluginManager, createPerformanceMonitor, handleComponentError, logPlugin, performancePlugin, errorPlugin, isAsyncComponent, isFunction } from "./utils";
-import type { PropType, VNode } from 'vue'
+import { isObject, isString, warn, log, error, createCache, handleComponentError, isAsyncComponent, isFunction, getComponentKey, getComponentName, t } from "./utils";
+import { getRuntime, getInstanceObserver, notifyInstance, type EwInstanceEvent, type EwInstanceInfo } from './runtime'
 import type { 
   EwVueComponentProps, 
   ComponentType,
@@ -17,41 +22,11 @@ import type {
   PluginContext
 } from './types'
 
-// 全局缓存实例
-const globalCache = createCache({
-  maxSize: 200,
-  ttl: 300000, // 5分钟
-  onEvict: (key: string) => {
-    log(`缓存项已过期: ${key}`)
-  }
-})
-
-// 全局插件管理器
-const globalPluginManager = createPluginManager()
-
-// 注册默认插件
-globalPluginManager.register('log', logPlugin)
-globalPluginManager.register('performance', performancePlugin)
-globalPluginManager.register('error-handler', errorPlugin)
-
-// 全局性能监控器
-const globalPerformanceMonitor = createPerformanceMonitor({
-  enabled: true,
-  threshold: 100,
-  onSlowRender: (duration, component) => {
-    warn(`组件渲染较慢: ${component} (${duration.toFixed(2)}ms)`)
-  }
-})
-
-// 全局资源清理方法
-export const destroyGlobalResources = () => {
-  globalCache.clear()
-  globalPerformanceMonitor.clear()
-  // 注意：globalPluginManager 不需要清理，因为插件可能在其他地方使用
-}
-
 // 检查是否支持 WeakRef 来优化内存管理
 export const supportsWeakRef = typeof (globalThis as any).WeakRef !== 'undefined'
+
+// 组件实例序号，用于区分性能标记，避免多实例互相覆盖
+let instanceSeed = 0
 
 export default defineComponent({
   name: "EwVueComponent",
@@ -67,6 +42,10 @@ export default defineComponent({
         return true
       }
     },
+    loading: {
+      type: [String, Object, Function] as PropType<ComponentType>,
+      default: null
+    },
     fallback: {
       type: [String, Object, Function] as PropType<ComponentType>,
       default: null
@@ -74,6 +53,22 @@ export default defineComponent({
     errorComponent: {
       type: [String, Object, Function] as PropType<ComponentType>,
       default: null
+    },
+    delay: {
+      type: Number,
+      default: 0
+    },
+    timeout: {
+      type: Number,
+      default: 0
+    },
+    retry: {
+      type: Number,
+      default: 3
+    },
+    retryDelay: {
+      type: [Number, Function] as PropType<number | ((attempt: number) => number)>,
+      default: 1000
     },
     cache: {
       type: Boolean,
@@ -90,52 +85,35 @@ export default defineComponent({
     plugins: {
       type: Array as () => Plugin[],
       default: () => []
+    },
+    onErrorReport: {
+      type: Function as PropType<(error: Error, info: any) => void>,
+      default: null
     }
   },
   emits: {
-    error: (_err: Error) => true
+    error: (_err: Error) => true,
+    load: (_component: ComponentType) => true,
+    loaded: (_component: Component) => true,
+    retry: (_attempt: number) => true
   },
-  setup(props: EwVueComponentProps, { emit, slots, attrs }) {
-    const currentComponent = ref<Component | null>(null)
+  setup(props: EwVueComponentProps, { emit, slots, attrs, expose }) {
+    const instanceId = `ew-${++instanceSeed}`
+
+    const currentComponent = shallowRef<Component | string | null>(null)
     const isLoading = ref(false)
-    const errorState = ref<Error | null>(null)
+    const errorState = shallowRef<Error | null>(null)
     const retryCount = ref(0)
-    const maxRetries = 3
 
-    // 错误捕获
-    onErrorCaptured((err) => {
-      error('Component error captured:', String(err))
-      const errorObj = err instanceof Error ? err : new Error(String(err))
-      errorState.value = errorObj
-      retryCount.value++
+    let loadToken = 0
+    let retryTimer: ReturnType<typeof setTimeout> | null = null
+    let delayTimer: ReturnType<typeof setTimeout> | null = null
+    let unmounted = false
+    let lastLoadTime: number | null = null
+    let cacheHits = 0
 
-      // 执行 onError 钩子
-      executePlugins('onError', errorObj, pluginContext)
-
-      // 处理错误
-      handleComponentError(errorObj, props.is, {
-        reportToServer: true,
-        showUserMessage: true,
-        retryCount: retryCount.value,
-        maxRetries
-      })
-
-      // 触发错误事件
-      emit('error', errorObj)
-
-      // 自动重试
-      if (retryCount.value < maxRetries) {
-        log(`自动重试加载组件 (${retryCount.value}/${maxRetries})`)
-        setTimeout(() => {
-          loadComponent(props.is)
-        }, 1000 * retryCount.value) // 递增延迟
-      }
-
-      return false // 阻止错误向上传播
-    })
-
-    // 本地缓存
-    const localCache = createCache({
+    // 本地缓存（实例卸载时销毁）
+    let localCache = createCache({
       maxSize: 50,
       ttl: props.cacheTtl
     })
@@ -150,179 +128,286 @@ export default defineComponent({
       }
     }
 
-    // 执行插件钩子
-    const executePlugins = (hook: 'beforeRender' | 'afterRender' | 'onError', ...args: any[]) => {
-      const globalPlugins = globalPluginManager.list().map(name => globalPluginManager.get(name)!)
-      const allPlugins = [...globalPlugins, ...(props.plugins || [])]
+    // 把当前状态同步给 devtools（未启用时 runtime 中的 observer 为空，直接返回）
+    const snapshot = (): EwInstanceInfo => ({
+      id: instanceId,
+      name: getComponentName(props.is),
+      status: errorState.value ? 'error' : isLoading.value ? 'loading' : 'ok',
+      loadTime: lastLoadTime,
+      retries: retryCount.value,
+      cacheHits,
+      error: errorState.value ? errorState.value.message : null,
+      reload: () => { void runLoad(props.is) }
+    })
 
-      allPlugins.forEach(plugin => {
+    const emitInstance = (event: EwInstanceEvent = 'update') => {
+      // 未启用 devtools 时完全跳过快照构建
+      if (!getInstanceObserver()) return
+      notifyInstance(event, snapshot())
+    }
+
+    // 合并全局插件与组件级插件，同名时组件级优先，priority 大的先执行
+    const activePlugins = computed<Plugin[]>(() => {
+      const merged = new Map<string, Plugin>()
+      const manager = getRuntime().plugins
+      if (manager) {
+        for (const name of manager.list()) {
+          const plugin = manager.get(name)
+          if (plugin) merged.set(name, plugin)
+        }
+      }
+      for (const plugin of props.plugins || []) {
+        if (plugin) merged.set(plugin.name, plugin)
+      }
+      return Array.from(merged.values())
+        .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0))
+    })
+
+    // 执行插件钩子，context 只追加一次，与插件签名保持一致
+    const callPlugins = (hook: 'beforeRender' | 'afterRender' | 'onError', ...args: any[]) => {
+      for (const plugin of activePlugins.value) {
+        const hookFn = plugin[hook]
+        if (!hookFn) continue
         try {
-          const hookFn = plugin[hook]
-          if (hookFn) {
-            ;(hookFn as (...args: any[]) => void)(...args, pluginContext)
-          }
+          (hookFn as (...args: any[]) => void)(...args, pluginContext)
         } catch (err) {
           warn(`插件 ${plugin.name} 的 ${hook} 钩子执行失败:`, err)
         }
-      })
-    }
-
-    // 公共的组件加载前置处理
-    const beforeLoadComponent = (component: ComponentType, cacheKey: string) => {
-      // 检查缓存
-      if (props.cache) {
-        const cached = localCache.get(cacheKey) || globalCache.get(cacheKey)
-        if (cached) {
-          log(`从缓存加载组件: ${cacheKey}`)
-          currentComponent.value = cached
-          return true // 表示从缓存加载成功
-        }
       }
-
-      errorState.value = null
-      
-      // 执行 beforeRender 钩子
-      pluginContext.component = component
-      executePlugins('beforeRender', component, attrs, pluginContext)
-
-      // 开始性能监控
-      globalPerformanceMonitor.start(`load-${cacheKey}`)
-      
-      return false // 表示需要继续加载
     }
 
-    // 公共的组件加载后置处理
-    const afterLoadComponent = (_component: any, resolvedComponent: Component, cacheKey: string) => {
-      // 结束性能监控
-      globalPerformanceMonitor.end(`load-${cacheKey}`)
-
-      // 缓存组件
-      if (props.cache) {
-        localCache.set(cacheKey, resolvedComponent)
-        globalCache.set(cacheKey, resolvedComponent)
+    const clearRetryTimer = () => {
+      if (retryTimer) {
+        clearTimeout(retryTimer)
+        retryTimer = null
       }
-
-      currentComponent.value = resolvedComponent
-      retryCount.value = 0
-
-      // 执行 afterRender 钩子
-      executePlugins('afterRender', resolvedComponent, attrs, pluginContext)
     }
 
-    // 公共的错误处理逻辑
-    const handleLoadError = (err: any, component: ComponentType, isAsync: boolean = false) => {
+    const clearDelayTimer = () => {
+      if (delayTimer) {
+        clearTimeout(delayTimer)
+        delayTimer = null
+      }
+    }
+
+    // 带默认值的配置，避免可选 prop 的 undefined 分支
+    const retryLimit = () => props.retry ?? 3
+    const timeoutLimit = () => props.timeout ?? 0
+    const delayBeforeLoading = () => props.delay ?? 0
+
+    const resolveCacheKey = (component: ComponentType) =>
+      props.cacheKey || getComponentKey(component)
+
+    const retryDelayOf = (attempt: number) => {
+      const base = typeof props.retryDelay === 'function'
+        ? props.retryDelay(attempt)
+        : (props.retryDelay ?? 1000)
+      return Math.min(Math.max(base, 0) * Math.pow(2, Math.max(attempt - 1, 0)), 10000)
+    }
+
+    // 失败处理：统一错误态、插件钩子、事件、上报与重试调度
+    const handleFailure = (err: unknown, component: ComponentType) => {
+      if (unmounted) return
+
       const errorObj = err instanceof Error ? err : new Error(String(err))
       errorState.value = errorObj
-      retryCount.value++
+      retryCount.value += 1
+      isLoading.value = false
+      clearDelayTimer()
 
-      // 执行 onError 钩子
-      executePlugins('onError', errorObj, pluginContext)
+      callPlugins('onError', errorObj)
 
-      // 处理错误
-      handleComponentError(errorObj, component, {
-        reportToServer: true,
+      const componentError = handleComponentError(errorObj, component, {
+        reportToServer: false,
         showUserMessage: true,
         retryCount: retryCount.value,
-        maxRetries
+        maxRetries: retryLimit(),
+        onReport: props.onErrorReport || undefined
       })
 
-      // 触发错误事件
-      emit('error', errorObj)
+      emit('error', componentError)
+      emitInstance()
 
-      // 自动重试
-      if (retryCount.value < maxRetries) {
-        log(`自动重试加载组件 (${retryCount.value}/${maxRetries})`)
-        setTimeout(() => {
-          if (isAsync) {
-            loadComponentAsync(component)
-          } else {
-            loadComponentSync(component)
-          }
-        }, 1000 * retryCount.value) // 递增延迟
-      }
+      if (retryCount.value >= retryLimit()) return
+
+      const delay = retryDelayOf(retryCount.value)
+      log(`自动重试加载组件 (${retryCount.value}/${retryLimit()})`)
+      emit('retry', retryCount.value)
+
+      clearRetryTimer()
+      retryTimer = setTimeout(() => {
+        retryTimer = null
+        if (unmounted) return
+        runLoad(component)
+      }, delay)
     }
 
-    // 同步加载组件
-    const loadComponentSync = (component: ComponentType) => {
-      if (!component) return
+    // 成功提交：清错误态、写缓存、执行 afterRender
+    const commitComponent = (component: ComponentType, resolved: Component | string, cacheKey: string) => {
+      const duration = getRuntime().performance?.end(`load-${instanceId}-${cacheKey}`) ?? 0
+      lastLoadTime = duration > 0 ? duration : null
 
-      const cacheKey = props.cacheKey || (isString(component) ? component : JSON.stringify(component))
-      
-      // 检查缓存和前置处理
-      if (beforeLoadComponent(component, cacheKey)) {
-        return // 从缓存加载成功，直接返回
+      if (props.cache) {
+        localCache.set(cacheKey, resolved)
+        getRuntime().cache?.set(cacheKey, resolved)
       }
 
-      try {
-        // 同步解析组件
-        let resolvedComponent: Component
-        if (isString(component)) {
-          resolvedComponent = component as any
-        } else if (isObject(component)) {
-          if (isFunction((component as any).render) || 
-              (component as any).template || 
-              isFunction((component as any).setup)) {
-            resolvedComponent = component as Component
-          } else {
-            throw new Error('无效的组件类型')
-          }
-        } else if (isFunction(component) && !isAsyncComponent(component)) {
-          resolvedComponent = component as Component
-        } else {
+      currentComponent.value = resolved
+      errorState.value = null
+      retryCount.value = 0
+      isLoading.value = false
+      clearDelayTimer()
+
+      callPlugins('afterRender', resolved, attrs)
+      emit('loaded', resolved as Component)
+      emitInstance()
+    }
+
+    // 同步组件解析
+    const loadComponentSync = (component: ComponentType, cacheKey: string) => {
+      if (isString(component)) {
+        // 字符串交给 Vue 解析（原生标签或已注册组件），与 <component :is> 行为一致
+        commitComponent(component, component, cacheKey)
+        return
+      }
+
+      if (isObject(component)) {
+        const candidate = component as any
+        const valid = isFunction(candidate.render) ||
+          isFunction(candidate.setup) ||
+          isString(candidate.template) ||
+          isFunction(candidate.__asyncLoader)
+        if (!valid) {
           throw new Error('无效的组件类型')
         }
-        
-        afterLoadComponent(component, resolvedComponent, cacheKey)
-
-      } catch (err) {
-        handleLoadError(err, component, false)
+        commitComponent(component, candidate, cacheKey)
+        return
       }
+
+      if (isFunction(component)) {
+        commitComponent(component, component as Component, cacheKey)
+        return
+      }
+
+      throw new Error('无效的组件类型')
     }
 
-    // 异步加载组件
-    const loadComponentAsync = async (component: ComponentType) => {
-      if (!component) return
+    // 异步组件解析
+    const loadComponentAsync = async (component: ComponentType, cacheKey: string, token: number) => {
+      const loader = isFunction(component)
+        ? component as () => Promise<Component>
+        : (component as any).__asyncLoader as () => Promise<Component>
 
-      const cacheKey = props.cacheKey || (isString(component) ? component : JSON.stringify(component))
-      
-      // 检查缓存和前置处理
-      if (beforeLoadComponent(component, cacheKey)) {
-        isLoading.value = false
-        return // 从缓存加载成功，直接返回
+      const baseTask: Promise<Component> = loader()
+      const timeout = timeoutLimit()
+      let task: Promise<Component> = baseTask
+      if (timeout > 0) {
+        task = new Promise<Component>((resolve, reject) => {
+          const timer = setTimeout(
+            () => reject(new Error(`组件加载超时(${timeout}ms)`)),
+            timeout
+          )
+          baseTask.then(
+            (value) => { clearTimeout(timer); resolve(value) },
+            (err) => { clearTimeout(timer); reject(err) }
+          )
+        })
       }
 
-      isLoading.value = true
+      const resolved = await task
+
+      // 竞态保护：只有最后一次加载的结果才会被采用
+      if (token !== loadToken || unmounted) return
+
+      if (!resolved) {
+        throw new Error('无效的组件类型')
+      }
+
+      commitComponent(component, resolved as Component, cacheKey)
+    }
+
+    // 统一加载入口
+    async function runLoad(component: ComponentType) {
+      if (!component || unmounted) return
+
+      clearRetryTimer()
+      clearDelayTimer()
+
+      const token = ++loadToken
+      const cacheKey = resolveCacheKey(component)
+
+      errorState.value = null
+      emitInstance()
+
+      // 缓存命中：先清错误态，避免一次失败后永远停留在错误 UI
+      if (props.cache) {
+        const cached = localCache.get(cacheKey) ?? getRuntime().cache?.get(cacheKey)
+        if (cached !== undefined && cached !== null) {
+          log(`从缓存加载组件: ${cacheKey}`)
+          cacheHits += 1
+          currentComponent.value = cached
+          isLoading.value = false
+          retryCount.value = 0
+          callPlugins('afterRender', cached, attrs)
+          emitInstance()
+          return
+        }
+      }
+
+      pluginContext.component = component
+      callPlugins('beforeRender', component, attrs)
+
+      getRuntime().performance?.start(`load-${instanceId}-${cacheKey}`)
+      emit('load', component)
+
+      if (isAsyncComponent(component)) {
+        // 立即进入加载态（delay 只影响 UI 展示时机）
+        const delay = delayBeforeLoading()
+        if (delay > 0) {
+          delayTimer = setTimeout(() => {
+            delayTimer = null
+            if (token === loadToken && !unmounted) {
+              isLoading.value = true
+              emitInstance()
+            }
+          }, delay)
+        } else {
+          isLoading.value = true
+          emitInstance()
+        }
+
+        try {
+          await loadComponentAsync(component, cacheKey, token)
+        } catch (err) {
+          if (token !== loadToken || unmounted) return
+          handleFailure(err, component)
+        }
+        return
+      }
 
       try {
-        // 异步解析组件
-        const result = await (component as () => Promise<Component>)()
-        
-        afterLoadComponent(component, result, cacheKey)
-
+        loadComponentSync(component, cacheKey)
       } catch (err) {
-        handleLoadError(err, component, true)
-      } finally {
-        isLoading.value = false
+        handleFailure(err, component)
       }
     }
 
-    // 加载组件的统一入口
-    const loadComponent = async (component: ComponentType) => {
-      if (isAsyncComponent(component)) {
-        await loadComponentAsync(component)
-      } else {
-        loadComponentSync(component)
-      }
-    }
+    // 渲染子组件时的错误捕获（错误边界）
+    onErrorCaptured((err) => {
+      error('Component error captured:', String(err))
+      handleFailure(err, props.is)
+      return false // 阻止错误继续向上传播
+    })
 
     // 渲染组件
     const renderComponent = (): VNode | null => {
       // 显示加载状态
       if (isLoading.value) {
-        if (props.fallback) {
-          return h(props.fallback, attrs, slots)
+        const loadingComponent = props.loading || props.fallback
+        if (loadingComponent) {
+          return h(loadingComponent, attrs, slots)
         }
-        return h('div', { class: 'ew-vue-component-loading' }, '加载中...')
+        return h('div', { class: 'ew-vue-component-loading' }, t('loading'))
       }
 
       // 显示错误状态
@@ -330,7 +415,7 @@ export default defineComponent({
         if (props.errorComponent) {
           return h(props.errorComponent, { 
             error: errorState.value,
-            retry: () => loadComponent(props.is)
+            retry: () => runLoad(props.is)
           }, slots)
         }
         // 如果有默认插槽，则回退到默认插槽内容
@@ -340,25 +425,21 @@ export default defineComponent({
         // 否则显示错误UI
         return h('div', { 
           class: 'ew-vue-component-error',
-          onClick: () => loadComponent(props.is)
+          onClick: () => runLoad(props.is)
         }, [
-          h('div', '组件加载失败'),
-          h('button', { class: 'ew-vue-component-retry-btn' }, '重试')
+          h('div', t('loadError')),
+          h('button', { class: 'ew-vue-component-retry-btn' }, t('retry'))
         ])
       }
 
       // 渲染当前组件
       if (currentComponent.value) {
-        // 排除内部props，只传递用户定义的props和attrs
-        type ComponentProps = Omit<EwVueComponentProps, 'is' | 'fallback' | 'errorComponent' | 'cache' | 'cacheKey' | 'cacheTtl' | 'plugins'>
-        const componentProps: ComponentProps = { ...attrs };
-        for (const key in props) {
-          if (!['is', 'fallback', 'errorComponent', 'cache', 'cacheKey', 'cacheTtl', 'plugins'].includes(key)) {
-            componentProps[key as keyof ComponentProps] = props[key as keyof ComponentProps];
-          }
-        }
-        
-        return h(currentComponent.value, componentProps, slots)
+        // 字符串交给 Vue 解析，兼容原生标签与全局注册组件
+        const target = isString(currentComponent.value)
+          ? resolveDynamicComponent(currentComponent.value)
+          : currentComponent.value
+
+        return h(target as Component, attrs, slots)
       }
 
       return null
@@ -367,35 +448,43 @@ export default defineComponent({
     // 监听组件变化
     watch(() => props.is, async (newComponent) => {
       if (newComponent !== currentComponent.value) {
-        await loadComponent(newComponent)
+        await runLoad(newComponent)
       }
     }, { immediate: true })
 
-    // 监听缓存相关属性变化
-    watch([() => props.cache, () => props.cacheKey, () => props.cacheTtl], () => {
-      // 重新加载组件以应用新的缓存设置
-      if (props.is) {
-        loadComponent(props.is)
-      }
+    // 缓存配置变化时重建本地缓存并重新加载
+    watch(() => props.cacheTtl, (ttl) => {
+      localCache.destroy()
+      localCache = createCache({ maxSize: 50, ttl })
+      if (props.is) runLoad(props.is)
     })
 
-    // 监听插件变化
-    watch(() => props.plugins, () => {
-      // 插件变化时重新加载组件
-      if (props.is) {
-        loadComponent(props.is)
-      }
-    }, { deep: true })
+    watch([() => props.cache, () => props.cacheKey], () => {
+      if (props.is) runLoad(props.is)
+    })
 
     // 生命周期钩子
     onMounted(() => {
       log('EwVueComponent 已挂载')
+      emitInstance('register')
     })
 
     onUnmounted(() => {
       log('EwVueComponent 已卸载')
-      // 清理本地缓存
-      localCache.clear()
+      emitInstance('unregister')
+      unmounted = true
+      loadToken++
+      clearRetryTimer()
+      clearDelayTimer()
+      localCache.destroy()
+    })
+
+    // 暴露给父组件的方法与状态
+    expose({
+      reload: () => runLoad(props.is),
+      isLoading,
+      error: errorState,
+      currentComponent
     })
 
     return () => renderComponent()

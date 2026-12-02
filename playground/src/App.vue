@@ -209,7 +209,7 @@ const initializeStore = async () => {
         imports: {
           ...builtinImportMap.value.imports,
           'vue': 'https://unpkg.com/vue@3/dist/vue.esm-browser.js',
-          'ew-vue-component': 'https://unpkg.com/ew-vue-component@0.0.2-beta.7/dist/ew-vue-component.esm.js'
+          'ew-vue-component': new URL('ew-vue-component/ew-vue-component.esm.mjs', document.baseURI).href
         }
       })
     }

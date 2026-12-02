@@ -6,6 +6,12 @@ import example5Raw from '../template/examples/example-5.vue?raw';
 import example6Raw from '../template/examples/example-6.vue?raw';
 import example7Raw from '../template/examples/example-7.vue?raw';
 
+// 本地构建产物地址：dist 会被复制到 playground/public/ew-vue-component 下
+export const EW_LIB_BASE = new URL('ew-vue-component/', document.baseURI).href
+
+// 示例里的 __EW_LIB_BASE__ 占位符替换为真实地址，避免写死 CDN 版本
+const withLibBase = (raw) => raw.replaceAll('__EW_LIB_BASE__', EW_LIB_BASE)
+
 export const examples = [
   {
     id: 'example-1',
@@ -14,7 +20,7 @@ export const examples = [
     files: [
       {
         name: 'App.vue',
-        content: example1Raw
+        content: withLibBase(example1Raw)
       }
     ]
   },
@@ -25,7 +31,7 @@ export const examples = [
     files: [
       {
         name: 'App.vue',
-        content: example2Raw
+        content: withLibBase(example2Raw)
       }
     ]
   },
@@ -36,7 +42,7 @@ export const examples = [
     files: [
       {
         name: 'App.vue',
-        content: example3Raw
+        content: withLibBase(example3Raw)
       }
     ]
   },
@@ -47,7 +53,7 @@ export const examples = [
     files: [
       {
         name: 'App.vue',
-        content: example4Raw
+        content: withLibBase(example4Raw)
       }
     ]
   },
@@ -58,7 +64,7 @@ export const examples = [
     files: [
       {
         name: 'App.vue',
-        content: example5Raw
+        content: withLibBase(example5Raw)
       }
     ]
   },
@@ -69,7 +75,7 @@ export const examples = [
     files: [
       {
         name: 'App.vue',
-        content: example6Raw
+        content: withLibBase(example6Raw)
       }
     ]
   },
@@ -80,7 +86,7 @@ export const examples = [
     files: [
       {
         name: 'App.vue',
-        content: example7Raw
+        content: withLibBase(example7Raw)
       }
     ]
   }

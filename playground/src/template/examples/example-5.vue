@@ -184,7 +184,7 @@ const triggerManualRetry = () => {
 
 <style>
 /* 导入组件样式 */
-@import url('https://unpkg.com/ew-vue-component@0.0.2-beta.7/dist/ew-vue-component.css');
+@import url('__EW_LIB_BASE__ew-vue-component.css');
 </style>
 
 <style scoped>

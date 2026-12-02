@@ -69,7 +69,7 @@ const asyncComponent = () => import('./MyAsyncComponent.vue')
 
 - **Type**: `string | Component | ComponentObject`
 - **Default**: `undefined`
-- **Description**: Fallback component to use when the main component fails to load
+- **Description**: Component shown while loading (legacy name, same as `loading`; `loading` wins when both are set)
 
 ```vue
 <template>
@@ -90,6 +90,42 @@ import { EwVueComponent } from 'ew-vue-component'
 const currentComponent = ref('UnstableComponent')
 </script>
 ```
+
+### loading
+
+- **Type**: `string | Component | ComponentObject`
+- **Default**: `undefined`
+- **Description**: Component shown while an async component is loading (preferred over `fallback`)
+
+### delay
+
+- **Type**: `number`
+- **Default**: `0`
+- **Description**: Delay in milliseconds before showing the loading UI, avoids flicker on fast networks
+
+### timeout
+
+- **Type**: `number`
+- **Default**: `0` (no limit)
+- **Description**: Timeout in milliseconds for async loading; switching to the error state when exceeded
+
+### retry
+
+- **Type**: `number`
+- **Default**: `3`
+- **Description**: Maximum retry attempts after a load failure, `0` disables retry
+
+### retryDelay
+
+- **Type**: `number | ((attempt: number) => number)`
+- **Default**: `1000`
+- **Description**: Base retry interval in milliseconds, grows exponentially and caps at 10s
+
+### onErrorReport
+
+- **Type**: `(error: Error, info: ErrorReportInfo) => void`
+- **Default**: `undefined`
+- **Description**: Error reporting adapter (e.g. Sentry). The library no longer pretends to report errors anywhere by default
 
 ### errorComponent
 

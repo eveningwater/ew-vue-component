@@ -66,8 +66,9 @@ Style Features:
 Like Vue, EwVueComponent automatically switches between development and production builds based on `process.env.NODE_ENV`. You don't need to care about the environment, just import/require the main package and the bundler/Node will choose the optimal build.
 
 - CJS: `dist/ew-vue-component.cjs.js` (development) / `dist/ew-vue-component.cjs.prod.js` (production)
-- ESM: `dist/ew-vue-component.esm.js` (development) / `dist/ew-vue-component.esm.prod.js` (production)
+- ESM: `dist/ew-vue-component.esm.mjs` (development) / `dist/ew-vue-component.esm.prod.mjs` (production)
 - Browser global: `dist/ew-vue-component.global.js` / `dist/ew-vue-component.global.prod.js`
+- Styles: `dist/ew-vue-component.css`, or `import 'ew-vue-component/style.css'`
 - Type declarations: `dist/ew-vue-component.d.ts`
 
 ## 🎯 Quick Start

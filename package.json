@@ -1,35 +1,44 @@
 {
   "name": "ew-vue-component",
-  "version": "0.0.2-beta.8",
+  "version": "0.0.3",
   "description": "A powerful Vue 3 dynamic component wrapper",
   "main": "dist/index.js",
-  "module": "dist/ew-vue-component.esm.js",
+  "module": "dist/ew-vue-component.esm.mjs",
   "types": "dist/ew-vue-component.d.ts",
-  "unpkg": "dist/ew-vue-component.global.js",
-  "jsdelivr": "dist/ew-vue-component.global.js",
+  "unpkg": "dist/ew-vue-component.global.prod.js",
+  "jsdelivr": "dist/ew-vue-component.global.prod.js",
   "files": [
-    "dist",
-    "index.js",
-    "index.mjs"
+    "dist"
+  ],
+  "sideEffects": [
+    "*.css"
   ],
   "exports": {
     ".": {
+      "types": "./dist/ew-vue-component.d.ts",
       "import": {
-        "node": "./index.mjs",
-        "production": "./dist/ew-vue-component.esm.prod.js",
-        "development": "./dist/ew-vue-component.esm.js",
-        "default": "./dist/ew-vue-component.esm.js"
+        "production": "./dist/ew-vue-component.esm.prod.mjs",
+        "default": "./dist/ew-vue-component.esm.mjs"
       },
       "require": {
-        "node": {
-          "production": "./dist/ew-vue-component.cjs.prod.js",
-          "development": "./dist/ew-vue-component.cjs.js",
-          "default": "./index.js"
-        },
-        "default": "./index.js"
+        "production": "./dist/ew-vue-component.cjs.prod.js",
+        "default": "./dist/index.js"
       },
-      "types": "./dist/ew-vue-component.d.ts"
+      "default": "./dist/ew-vue-component.esm.mjs"
     },
+    "./core": {
+      "types": "./dist/core.d.ts",
+      "import": {
+        "production": "./dist/core.prod.mjs",
+        "default": "./dist/core.mjs"
+      },
+      "require": {
+        "production": "./dist/core.prod.cjs",
+        "default": "./dist/core.cjs"
+      },
+      "default": "./dist/core.mjs"
+    },
+    "./style.css": "./dist/ew-vue-component.css",
     "./dist/*": "./dist/*",
     "./package.json": "./package.json"
   },
@@ -43,8 +52,12 @@
     "docs:build": "cd docs && npm run build",
     "docs:preview": "cd docs && npm run preview",
     "docs:deploy": "npm run docs:build && gh-pages -d docs/.vitepress/dist",
-    "playground:dev": "cd playground && npm run dev",
-    "playground:build": "cd playground && npm run build",
+    "playground:sync": "mkdir -p playground/public/ew-vue-component && cp dist/ew-vue-component.esm.mjs dist/ew-vue-component.css playground/public/ew-vue-component/",
+    "playground:dev": "npm run build && npm run playground:sync && cd playground && npm run dev",
+    "playground:build": "npm run build && npm run playground:sync && cd playground && npm run build",
+    "site:build": "SKIP_DEPLOY=1 bash deploy-all.sh",
+    "site:deploy": "bash deploy-all.sh",
+    "prepublishOnly": "npm run test:run && npm run build",
     "deploy": "npm run docs:deploy",
     "deploy:all": "bash deploy-all.sh",
     "release": "npm publish"

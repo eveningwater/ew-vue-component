@@ -128,9 +128,6 @@ function isFunctionComponent(value: unknown): boolean
 ```typescript
 // Safe component rendering
 function safeRender(component: Component, props: any, slots: any): VNode
-
-// Error boundary utilities
-function createErrorBoundary(fallback: Component): Component
 ```
 
 ## TypeScript Support

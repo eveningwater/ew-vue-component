@@ -75,8 +75,9 @@ import 'ew-vue-component/dist/ew-vue-component.css';
 和 Vue 一样，EwVueComponent 会根据 `process.env.NODE_ENV` 自动切换开发/生产构建，开发者无需关心环境变量，直接 import/require 主包即可，打包器和 Node 会自动选择最优构建。
 
 - CJS: `dist/ew-vue-component.cjs.js`（开发）/ `dist/ew-vue-component.cjs.prod.js`（生产）
-- ESM: `dist/ew-vue-component.esm.js`（开发）/ `dist/ew-vue-component.esm.prod.js`（生产）
+- ESM: `dist/ew-vue-component.esm.mjs`（开发）/ `dist/ew-vue-component.esm.prod.mjs`（生产）
 - 浏览器全局: `dist/ew-vue-component.global.js` / `dist/ew-vue-component.global.prod.js`
+- 样式: `dist/ew-vue-component.css`，也可以 `import 'ew-vue-component/style.css'`
 - 类型声明: `dist/ew-vue-component.d.ts`
 
 ## 🎯 快速开始

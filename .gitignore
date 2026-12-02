@@ -57,3 +57,9 @@ jspm_packages/
 .Trashes
 ehthumbs.db
 Thumbs.db
+
+# Playground 使用的本地构建产物
+playground/public/ew-vue-component/
+
+# 本地站点构建产物
+.site/

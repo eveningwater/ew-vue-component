@@ -1,23 +1,23 @@
 import type { App } from 'vue'
-import type { Plugin, PluginOptions, PluginManager } from './types'
-import { createPluginManager, createPlugin, log, warn } from './utils'
+import type { Plugin, PluginManager } from './types'
+import { createPlugin, log, warn } from './utils'
+import { globalPluginManager } from './global'
 
-// 插件管理器实例
-const pluginManager = createPluginManager()
+const createContext = () => ({
+  component: null,
+  data: {},
+  utils: {
+    warn,
+    log
+  }
+})
 
-// 插件安装函数
+// 插件安装函数：注册到全局唯一的插件管理器，组件渲染时会真正执行
 export const installPlugin = (_app: App, plugin: Plugin) => {
-  pluginManager.register(plugin.name, plugin)
+  globalPluginManager.register(plugin.name, plugin)
   
   if (plugin.install) {
-    plugin.install({
-      component: null,
-      data: {},
-      utils: {
-        warn,
-        log
-      }
-    })
+    plugin.install(createContext())
   }
   
   log(`插件 ${plugin.name} 已安装`)
@@ -25,29 +25,22 @@ export const installPlugin = (_app: App, plugin: Plugin) => {
 
 // 插件卸载函数
 export const uninstallPlugin = (_app: App, pluginName: string) => {
-  const plugin = pluginManager.get(pluginName)
+  const plugin = globalPluginManager.get(pluginName)
   if (plugin && plugin.uninstall) {
-    plugin.uninstall({
-      component: null,
-      data: {},
-      utils: {
-        warn,
-        log
-      }
-    })
+    plugin.uninstall(createContext())
   }
   
-  pluginManager.unregister(pluginName)
+  globalPluginManager.unregister(pluginName)
   log(`插件 ${pluginName} 已卸载`)
 }
 
-// 获取插件管理器
+// 获取插件管理器（与组件共用同一个实例）
 export const getPluginManager = (): PluginManager => {
-  return pluginManager
+  return globalPluginManager
 }
 
 // 创建插件
-export const createCustomPlugin = (options: PluginOptions): Plugin => {
+export const createCustomPlugin = (options: Plugin): Plugin => {
   return createPlugin(options)
 }
 
@@ -55,4 +48,4 @@ export const createCustomPlugin = (options: PluginOptions): Plugin => {
 export { logPlugin, performancePlugin, errorPlugin } from './utils'
 
 // 插件类型导出
-export type { Plugin, PluginOptions, PluginManager } from './types' 
+export type { Plugin, PluginOptions, PluginManager } from './types'

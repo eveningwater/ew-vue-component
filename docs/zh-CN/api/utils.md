@@ -422,51 +422,6 @@ interface PluginManager {
 
 ## 错误处理
 
-### createErrorBoundary
-
-创建一个错误边界组件。
-
-```typescript
-function createErrorBoundary(options: ErrorBoundaryOptions): Component
-```
-
-**参数:**
-- `options`: 错误边界配置选项
-
-```typescript
-interface ErrorBoundaryOptions {
-  fallback?: Component | (error: Error) => VNode
-  onError?: (error: Error, errorInfo: any) => void
-  resetKeys?: any[]
-}
-```
-
-**返回值:**
-- `Component`: 错误边界组件
-
-**示例:**
-
-```javascript
-import { createErrorBoundary, h } from 'ew-vue-component'
-
-// 创建错误边界组件
-const ErrorBoundary = createErrorBoundary({
-  fallback: (error) => h('div', { class: 'error' }, [
-    h('h3', '组件加载失败'),
-    h('p', error.message),
-    h('button', { onClick: () => window.location.reload() }, '重试')
-  ]),
-  onError: (error, errorInfo) => {
-    console.error('错误边界捕获到错误:', error, errorInfo)
-  }
-})
-
-// 使用错误边界
-<ErrorBoundary>
-  <EwVueComponent :is="unstableComponent" />
-</ErrorBoundary>
-```
-
 ### handleComponentError
 
 处理组件错误的工具函数。
@@ -515,6 +470,47 @@ const handleError = (error, component) => {
   :is="currentComponent"
   @error="handleError"
 />
+```
+
+## 国际化
+
+组件内置的加载 / 错误 / 重试文案默认使用中文（`zh-CN`），可切换语言或直接覆盖文案。
+
+### setLocale / getLocale
+
+```typescript
+function setLocale(locale: 'zh-CN' | 'en-US'): void
+function getLocale(): 'zh-CN' | 'en-US'
+```
+
+```javascript
+import { setLocale } from 'ew-vue-component'
+
+setLocale('en-US')
+```
+
+> 文案在渲染时读取，切换语言后新挂载或重新渲染的实例会使用新语言。
+
+### setMessages
+
+```typescript
+function setMessages(locale: 'zh-CN' | 'en-US', messages: Partial<EwMessages>): void
+
+interface EwMessages {
+  loading: string
+  loadError: string
+  retry: string
+  errors: Record<ComponentErrorType, string>
+}
+```
+
+```javascript
+import { setMessages } from 'ew-vue-component'
+
+setMessages('zh-CN', {
+  loadError: '组件走丢了',
+  retry: '再试一次'
+})
 ```
 
 ## 性能监控
@@ -643,7 +639,6 @@ import {
   createCache,
   createPlugin,
   createPluginManager,
-  createErrorBoundary,
   createPerformanceMonitor,
   h
 } from 'ew-vue-component'
@@ -691,12 +686,7 @@ const logPlugin = createPlugin({
 const pluginManager = createPluginManager()
 pluginManager.register('log', logPlugin)
 
-// 7. 创建错误边界
-const ErrorBoundary = createErrorBoundary({
-  fallback: (error) => h('div', { class: 'error' }, error.message)
-})
-
-// 8. 创建性能监控
+// 7. 创建性能监控
 const performanceMonitor = createPerformanceMonitor({
   threshold: 100,
   onSlowRender: (duration) => {
@@ -704,7 +694,7 @@ const performanceMonitor = createPerformanceMonitor({
   }
 })
 
-// 9. 在组件中使用
+// 8. 在组件中使用
 export default {
   setup() {
     const currentComponent = ref(MyComponent)
